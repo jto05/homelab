@@ -1,0 +1,108 @@
+# Media automation stack — runs in LXC 103 on pve1 (/opt/torrents/docker-compose.yml)
+#
+# /data inside these containers is the NAS "library" share, bind-mounted into
+# the LXC by the Proxmox host (see docs/storage.md).
+#
+# Secrets live in .env next to this file (copy .env.example to .env).
+
+services:
+  gluetun:
+    # VPN client. qBittorrent shares this container's network namespace, so its
+    # only route to the internet is the tunnel (see docs/decisions/0006).
+    image: qmcgaw/gluetun:latest
+    container_name: gluetun
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    ports:
+      # qBittorrent's ports are published here, because qBittorrent has no
+      # network interface of its own.
+      - 8080:8080          # qBittorrent WebUI
+      - 6881:6881          # legacy torrent port; incoming peers actually arrive
+      - 6881:6881/udp      #   on the VPN's forwarded port, not via the LAN
+      - 8000:8000          # gluetun control server
+    volumes:
+      - ./gluetun:/gluetun
+    environment:
+      - VPN_SERVICE_PROVIDER=protonvpn
+      - VPN_TYPE=wireguard
+      - WIREGUARD_PRIVATE_KEY=${WIREGUARD_PRIVATE_KEY}
+      - VPN_PORT_FORWARDING=on               # ask ProtonVPN for an incoming port
+      - VPN_PORT_FORWARDING_PROVIDER=protonvpn
+      - PORT_FORWARD_ONLY=on                 # only pick servers that support it
+      - FIREWALL_OUTBOUND_SUBNETS=192.168.68.0/24   # the only non-VPN traffic allowed: the LAN
+      - SERVER_COUNTRIES=United States
+      - UPDATER_PERIOD=24h                   # refresh the server list daily
+    restart: unless-stopped
+
+  qbittorrent:
+    image: lscr.io/linuxserver/qbittorrent:latest
+    container_name: qbittorrent
+    network_mode: "service:gluetun"          # no network except gluetun's tunnel
+    environment:
+      - PUID=1000                            # matches the share's ownership
+      - PGID=1000
+      - TZ=America/Los_Angeles
+      - WEBUI_PORT=8080
+    volumes:
+      - ./qbittorrent:/config
+      - /data:/data
+    depends_on:
+      - gluetun
+    restart: unless-stopped
+
+  prowlarr:
+    image: lscr.io/linuxserver/prowlarr:latest
+    container_name: prowlarr
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=America/Los_Angeles
+    ports:
+      - 9696:9696
+    volumes:
+      - ./prowlarr:/config
+    restart: unless-stopped
+
+  sonarr:
+    image: lscr.io/linuxserver/sonarr:latest
+    container_name: sonarr
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=America/Los_Angeles
+    ports:
+      - 8989:8989
+    volumes:
+      - ./sonarr:/config
+      - /data:/data                          # same path as qBittorrent: no remote path mapping needed
+    restart: unless-stopped
+
+  radarr:
+    image: lscr.io/linuxserver/radarr:latest
+    container_name: radarr
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=America/Los_Angeles
+    ports:
+      - 7878:7878
+    volumes:
+      - ./radarr:/config
+      - /data:/data
+    restart: unless-stopped
+
+  seerr:
+    image: ghcr.io/seerr-team/seerr:latest
+    container_name: seerr
+    environment:
+      - LOG_LEVEL=debug
+      - PUID=1000
+      - PGID=1000
+      - TZ=America/Los_Angeles
+    ports:
+      - 5055:5055
+    volumes:
+      - ./seerr:/app/config
+    restart: unless-stopped

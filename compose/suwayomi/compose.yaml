@@ -1,0 +1,19 @@
+# Suwayomi manga server — runs in LXC 109 on pve1 (/opt/suwayomi/compose.yaml)
+
+services:
+  suwayomi:
+    image: ghcr.io/suwayomi/suwayomi-server:stable
+    container_name: suwayomi
+    environment:
+      TZ: America/Los_Angeles
+    volumes:
+      # downloads must come first
+      - /srv/suwayomi/downloads:/home/suwayomi/.local/share/Tachidesk/downloads
+      - /srv/suwayomi/data:/home/suwayomi/.local/share/Tachidesk
+    ports:
+      - 4567:4567
+    logging:
+      options:
+        max-size: "10m"
+        max-file: "3"
+    restart: unless-stopped
