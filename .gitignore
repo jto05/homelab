@@ -1,0 +1,12 @@
+# Secrets: real env files are never committed (templates are)
+.env
+**/.env
+!.env.example
+
+# Raw output from scripts/homelab-collect.sh (contains IPs, MACs, serials)
+homelab-inventory-*/
+homelab-inventory-*.tar.gz
+*-inside.txt
+
+# Local pre-publish checklist
+REVIEW-BEFORE-PUSHING.md
